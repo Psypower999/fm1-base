@@ -170,20 +170,24 @@ def render(ttf, px, scale, pixel, first, last):
         names = [a["name"] if isinstance(a["name"], str) else a["name"].decode() for a in font.get_variation_axes()]
         font.set_variation_by_axes([float(axes.get(n.lower()[:4], axes.get(n, 0)) or a["default"])
                                     for n, a in zip(names, font.get_variation_axes())])
-    feats = None if pixel else ["tnum"]
-    if feats and not features.check("raqm"):           # (Pillow's raqm needs FriBiDi, loaded at run time)
-        raise SystemExit("gen_font: Pillow has no raqm for the tabular figures: install FriBiDi "
-                         "(macOS: brew install fribidi; Debian / Ubuntu: libfribidi0)")
+    raqm = features.check("raqm")
+    feats = ["tnum"] if not pixel and raqm else None
+    tabular = 0
+    if not pixel and not raqm:
+        # Preserve fixed-width digits when Pillow cannot apply OpenType features.
+        tabular = max(int(round(font.getlength(str(digit)))) for digit in range(10))
     asc, desc = font.getmetrics()
     top = max(0, font.getbbox("A8|(", features=feats)[1] - 1)
     h = asc + desc - top
     glyphs = []
     for c in range(first, last + 1):
         ch = chr(c)
-        adv = int(round(font.getlength(ch, features=feats)))
+        natural_adv = int(round(font.getlength(ch, features=feats)))
+        adv = tabular if tabular and "0" <= ch <= "9" else natural_adv
         bw = adv + 2 * PAD
         img = Image.new("L", (bw, asc + desc), 0)
-        ImageDraw.Draw(img).text((PAD, 0), ch, font=font, fill=255, features=feats)
+        x = PAD + (adv - natural_adv) // 2
+        ImageDraw.Draw(img).text((x, 0), ch, font=font, fill=255, features=feats)
         img = img.crop((0, top, bw, top + h))
         px_ = [(15 if v >= 128 else 0) if pixel else min(15, (v + 8) // 17) for v in img.tobytes()]
         glyphs.append((adv * scale, bw * scale, upscale(px_, bw, h, scale)))
